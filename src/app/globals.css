@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+/*
+  Digital Office Builder — design tokens.
+  Tailwind v4 CSS-first theming: every --color-* here becomes a utility
+  (e.g. --color-brand-500 -> bg-brand-500 / text-brand-500 / border-brand-500).
+*/
+
+@theme {
+  /* Brand — indigo / violet */
+  --color-brand-50: #eef1ff;
+  --color-brand-100: #e0e5ff;
+  --color-brand-200: #c6cdff;
+  --color-brand-300: #a3aaff;
+  --color-brand-400: #7f7df9;
+  --color-brand-500: #6451ef;
+  --color-brand-600: #5538d8;
+  --color-brand-700: #472cb4;
+  --color-brand-800: #3a2790;
+  --color-brand-900: #322674;
+
+  /* Ink — warm neutral text/surfaces */
+  --color-ink-50: #f7f7fb;
+  --color-ink-100: #eeeef4;
+  --color-ink-200: #dededf;
+  --color-ink-300: #c4c4cc;
+  --color-ink-400: #9595a3;
+  --color-ink-500: #6c6c7e;
+  --color-ink-600: #4d4d5e;
+  --color-ink-700: #393947;
+  --color-ink-800: #24242f;
+  --color-ink-900: #16161e;
+
+  /* Surface helpers */
+  --color-canvas: #f6f6fb;
+  --color-surface: #ffffff;
+  --color-line: #e7e7ef;
+
+  /* Accents used across departments & status */
+  --color-mint-500: #18a999;
+  --color-amber-500: #e0922f;
+  --color-rose-500: #e3536b;
+  --color-sky-500: #2f8fe0;
+  --color-grape-500: #9b51e0;
+  --color-lime-500: #5aa838;
+
+  --font-sans: var(--font-app-sans);
+
+  --radius-card: 1rem;
+
+  --shadow-soft: 0 1px 2px rgb(22 22 30 / 0.04), 0 8px 24px -12px rgb(22 22 30 / 0.12);
+  --shadow-lift: 0 2px 6px rgb(22 22 30 / 0.06), 0 18px 40px -16px rgb(22 22 30 / 0.22);
+}
+
+:root {
+  /* High-quality system stack — no network fetch at build time, keeps builds deterministic. */
+  --font-app-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink-800);
+  font-family: var(--font-app-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Subtle grid texture used by the Office View canvas. */
+.office-grid {
+  background-color: #eef0f8;
+  background-image:
+    linear-gradient(to right, rgb(100 81 239 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(100 81 239 / 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(24 169 153 / 0.45); }
+  70% { box-shadow: 0 0 0 8px rgb(24 169 153 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(24 169 153 / 0); }
+}
+
+.status-live {
+  animation: pulse-ring 2.2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-live {
+    animation: none;
+  }
+}
