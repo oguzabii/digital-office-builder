@@ -214,3 +214,10 @@ export function formatMonthly(amount: number): string {
   if (amount === 0) return "Kostenlos";
   return `${formatChf(amount)} / Monat`;
 }
+
+/** Formats an amount with an arbitrary currency code, e.g. "CHF 890" or "EUR 50". */
+export function formatMoney(amount: number, currency = "CHF"): string {
+  const hasFraction = amount % 1 !== 0;
+  const value = hasFraction ? amount.toFixed(2) : amount.toString();
+  return `${currency} ${value}`;
+}

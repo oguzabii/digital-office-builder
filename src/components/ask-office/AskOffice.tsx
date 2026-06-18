@@ -8,6 +8,8 @@ import { useOfficeState } from "@/components/providers/OfficeStateProvider";
 import { Icon } from "@/components/ui/Icon";
 import { getPlan, planIncludesAskOffice, planMeets } from "@/lib/pricing";
 import { DEPARTMENTS } from "@/lib/departments";
+import { WORKERS, availableWorkerCount } from "@/lib/workers";
+import { servicesMissingPricing } from "@/lib/pricing-rules";
 import {
   type AskContext,
   type AskMessage,
@@ -17,6 +19,8 @@ import {
   type Lang,
 } from "@/lib/ask-office";
 import {
+  activeServices,
+  nextAction,
   setupGaps,
   selectedWorkers,
   workersInDepartment,
@@ -36,7 +40,7 @@ const DEPARTMENT_KEYWORDS: Record<string, string[]> = {
 
 export function AskOffice() {
   const pathname = usePathname();
-  const { state, selectedDepartmentId } = useOfficeState();
+  const { state } = useOfficeState();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [lang, setLang] = useState<Lang>("de");
@@ -56,28 +60,39 @@ export function AskOffice() {
 
   const ctx: AskContext = useMemo(() => {
     const plan = getPlan(state.planId);
-    const selDept = selectedDepartmentId
-      ? DEPARTMENTS.find((d) => d.id === selectedDepartmentId)
-      : null;
     return {
       route: pathname,
       planId: state.planId,
       planName: plan.name,
       hasAskOffice,
       companyName: state.company.name.trim() || "Ihr Büro",
+      currency: state.company.currency,
       setupGaps: setupGaps(state).map((g) => g.label),
+      nextActionLabel: nextAction(state)?.label ?? null,
       workerCount: selectedWorkers(state).length,
-      selectedDepartmentName: selDept?.nameDe ?? null,
+      workerLimit: plan.limits.workers,
+      availableWorkerCount: availableWorkerCount(state.planId),
+      totalWorkerRoles: WORKERS.length,
+      serviceNames: activeServices(state)
+        .map((s) => s.name)
+        .filter(Boolean),
+      ruleCount: state.pricingRules.length,
+      offerCount: state.offers.length,
+      missingPricingServices: servicesMissingPricing(
+        state.services,
+        state.pricingRules,
+      ).map((s) => s.name),
       departments: DEPARTMENTS.map((d) => ({
         id: d.id,
         nameDe: d.nameDe,
         name: d.name,
         workerCount: workersInDepartment(state, d.id).length,
+        workerNames: workersInDepartment(state, d.id).map((w) => w.labelDe),
         unlocked: planMeets(state.planId, d.minPlan),
         keywords: DEPARTMENT_KEYWORDS[d.id] ?? [],
       })),
     };
-  }, [state, pathname, hasAskOffice, selectedDepartmentId]);
+  }, [state, pathname, hasAskOffice]);
 
   function send(text: string) {
     const trimmed = text.trim();

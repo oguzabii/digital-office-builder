@@ -1,10 +1,14 @@
 /**
  * Digital worker catalog for Digital Office Builder.
  *
- * Workers appear in onboarding, the dashboard, the office view and on desks.
- * The `baseStatus` is the lively default used in demos; the effective status
- * shown in Live Mode is computed from the plan and the user's selection
- * (see `effectiveWorkerStatus`).
+ * v0.1.1: expanded to 30 roles so the Business plan (30 seats) can actually be
+ * filled. The `minPlan` tiers are chosen so cumulative availability is
+ * 1 / 3 / 7 / 15 / 30 — matching the seat limits in `pricing.ts`.
+ *
+ * Future work (documented, not built): split "worker type" (role template)
+ * from "worker instance" (an actual hired seat), so a customer could hire e.g.
+ * three "Digital Sales Worker" instances from one role template. For v0.1.1 we
+ * expand the catalog instead, which is the cleaner change for the current code.
  */
 
 import type { DepartmentId } from "./departments";
@@ -19,7 +23,6 @@ export type WorkerStatus =
 
 export interface WorkerStatusMeta {
   label: string;
-  /** Visual tone used for badges / dots. */
   tone: "live" | "ready" | "wait" | "approve" | "locked";
 }
 
@@ -33,24 +36,18 @@ export const WORKER_STATUS: Record<WorkerStatus, WorkerStatusMeta> = {
 
 export interface Worker {
   id: string;
-  /** English name. */
   name: string;
-  /** German label shown in the UI. */
   labelDe: string;
   department: DepartmentId;
-  /** Minimum plan required to use this worker. */
   minPlan: PlanId;
-  /** Emoji avatar. */
   avatar: string;
-  /** Short German description. */
   description: string;
-  /** Default status used for demo / Live Mode. */
   baseStatus: WorkerStatus;
-  /** Example German tasks this worker handles. */
   sampleTasks: string[];
 }
 
 export const WORKERS: Worker[] = [
+  // --- Free (1) ---
   {
     id: "office-manager",
     name: "Digital Office Manager",
@@ -60,11 +57,20 @@ export const WORKERS: Worker[] = [
     avatar: "🧑‍💼",
     description: "Behält den Überblick und koordiniert das digitale Büro.",
     baseStatus: "aktiv",
-    sampleTasks: [
-      "Tagesüberblick erstellen",
-      "Offene Aufgaben verteilen",
-      "Status der Abteilungen prüfen",
-    ],
+    sampleTasks: ["Tagesüberblick erstellen", "Aufgaben verteilen"],
+  },
+
+  // --- Starter (+2 = 3) ---
+  {
+    id: "sales-worker",
+    name: "Digital Sales Worker",
+    labelDe: "Verkaufs-Mitarbeiter",
+    department: "sales",
+    minPlan: "starter",
+    avatar: "👨‍💼",
+    description: "Bearbeitet Anfragen und begleitet Interessenten zum Abschluss.",
+    baseStatus: "aktiv",
+    sampleTasks: ["Anfrage qualifizieren", "Nächsten Schritt vorschlagen"],
   },
   {
     id: "secretary",
@@ -75,71 +81,42 @@ export const WORKERS: Worker[] = [
     avatar: "👩‍💼",
     description: "Nimmt Nachrichten auf, sortiert die Mailbox und antwortet.",
     baseStatus: "aktiv",
-    sampleTasks: [
-      "Neue E-Mails sichten",
-      "Anfragen kategorisieren",
-      "Standardantworten vorbereiten",
-    ],
+    sampleTasks: ["Neue E-Mails sichten", "Anfragen kategorisieren"],
   },
-  {
-    id: "sales-worker",
-    name: "Digital Sales Worker",
-    labelDe: "Verkaufs-Mitarbeiter",
-    department: "sales",
-    minPlan: "starter",
-    avatar: "👨‍💼",
-    description: "Bearbeitet Anfragen und begleitet Interessenten zum Abschluss.",
-    baseStatus: "aktiv",
-    sampleTasks: [
-      "Neue Anfrage qualifizieren",
-      "Passendes Angebot vorschlagen",
-      "Nächsten Schritt empfehlen",
-    ],
-  },
+
+  // --- Pro (+4 = 7) ---
   {
     id: "offer-assistant",
     name: "Digital Offer Assistant",
     labelDe: "Offerten-Assistent",
     department: "sales",
-    minPlan: "starter",
+    minPlan: "pro",
     avatar: "🧑‍💻",
-    description: "Erstellt Offerten aus Ihren Vorlagen und Preisregeln.",
+    description: "Erstellt Offerten aus Ihren Leistungen und Preisregeln.",
     baseStatus: "bereit",
-    sampleTasks: [
-      "Offerte aus Vorlage erzeugen",
-      "Preisregeln anwenden",
-      "PDF zur Freigabe vorbereiten",
-    ],
+    sampleTasks: ["Offerte aus Vorlage erzeugen", "Preisregeln anwenden"],
+  },
+  {
+    id: "followup-worker",
+    name: "Digital Follow-up Worker",
+    labelDe: "Nachfass-Mitarbeiter",
+    department: "sales",
+    minPlan: "pro",
+    avatar: "👨‍💻",
+    description: "Fasst automatisch nach und hält Kontakte warm.",
+    baseStatus: "freigabe",
+    sampleTasks: ["Erinnerung an offene Angebote", "Nachfassen entwerfen"],
   },
   {
     id: "finance-assistant",
     name: "Digital Finance Assistant",
     labelDe: "Finanz-Assistent",
     department: "finance",
-    minPlan: "starter",
+    minPlan: "pro",
     avatar: "👩‍💻",
     description: "Hält Zahlen, Rechnungen und offene Posten im Blick.",
     baseStatus: "wartet",
-    sampleTasks: [
-      "Offene Rechnungen prüfen",
-      "Zahlungseingänge abgleichen",
-      "Monatsübersicht vorbereiten",
-    ],
-  },
-  {
-    id: "followup-worker",
-    name: "Digital Follow-up Worker",
-    labelDe: "Nachfass-Mitarbeiter",
-    department: "customer-success",
-    minPlan: "pro",
-    avatar: "👨‍💻",
-    description: "Fasst automatisch nach und hält Kontakte warm.",
-    baseStatus: "freigabe",
-    sampleTasks: [
-      "Erinnerung an offene Angebote",
-      "Freundliches Nachfassen entwerfen",
-      "Antworten nachverfolgen",
-    ],
+    sampleTasks: ["Offene Rechnungen prüfen", "Monatsübersicht vorbereiten"],
   },
   {
     id: "calendar-worker",
@@ -150,56 +127,264 @@ export const WORKERS: Worker[] = [
     avatar: "🗓️",
     description: "Plant Termine und schlägt freie Zeitfenster vor.",
     baseStatus: "bereit",
-    sampleTasks: [
-      "Terminvorschläge erstellen",
-      "Bestätigungen versenden",
-      "Konflikte erkennen",
-    ],
+    sampleTasks: ["Terminvorschläge erstellen", "Bestätigungen versenden"],
+  },
+
+  // --- Premium (+8 = 15) ---
+  {
+    id: "lead-hunter",
+    name: "Digital Lead Hunter",
+    labelDe: "Lead-Jäger",
+    department: "sales",
+    minPlan: "premium",
+    avatar: "🔎",
+    description: "Findet passende Interessenten und mögliche Anfragen.",
+    baseStatus: "bereit",
+    sampleTasks: ["Potenzielle Kunden sammeln", "Leads bewerten"],
   },
   {
-    id: "operations-assistant",
-    name: "Digital Operations Assistant",
-    labelDe: "Operations-Assistent",
-    department: "product-growth",
-    minPlan: "pro",
-    avatar: "🧑‍🔧",
-    description: "Hält wiederkehrende Abläufe am Laufen.",
+    id: "outreach-worker",
+    name: "Digital Outreach Worker",
+    labelDe: "Outreach-Mitarbeiter",
+    department: "sales",
+    minPlan: "premium",
+    avatar: "📣",
+    description: "Spricht Interessenten an und eröffnet Gespräche.",
+    baseStatus: "wartet",
+    sampleTasks: ["Erstkontakt entwerfen", "Antworten nachverfolgen"],
+  },
+  {
+    id: "crm-worker",
+    name: "Digital CRM Worker",
+    labelDe: "CRM-Mitarbeiter",
+    department: "customer-success",
+    minPlan: "premium",
+    avatar: "🗃️",
+    description: "Pflegt Kontakte und hält Kundendaten aktuell.",
+    baseStatus: "aktiv",
+    sampleTasks: ["Kontakte aktualisieren", "Aktivitäten erfassen"],
+  },
+  {
+    id: "inbox-worker",
+    name: "Digital Inbox Worker",
+    labelDe: "Posteingang-Mitarbeiter",
+    department: "customer-success",
+    minPlan: "premium",
+    avatar: "📨",
+    description: "Sortiert den Posteingang und schlägt Antworten vor.",
+    baseStatus: "aktiv",
+    sampleTasks: ["Posteingang sortieren", "Standardantworten vorbereiten"],
+  },
+  {
+    id: "pricing-assistant",
+    name: "Digital Pricing Assistant",
+    labelDe: "Preis-Assistent",
+    department: "finance",
+    minPlan: "premium",
+    avatar: "🏷️",
+    description: "Hilft bei Preisregeln und prüft die Kalkulation.",
     baseStatus: "bereit",
-    sampleTasks: [
-      "Routineaufgaben prüfen",
-      "Checklisten abarbeiten",
-      "Engpässe melden",
-    ],
+    sampleTasks: ["Preisregeln prüfen", "Kalkulation gegenrechnen"],
   },
   {
     id: "data-analyst",
     name: "Digital Data Analyst",
     labelDe: "Daten-Analyst",
     department: "data",
-    minPlan: "pro",
+    minPlan: "premium",
     avatar: "🧑‍🔬",
     description: "Wertet Zahlen aus und erstellt verständliche Berichte.",
     baseStatus: "wartet",
-    sampleTasks: [
-      "Wochenbericht erstellen",
-      "Auffälligkeiten markieren",
-      "Kennzahlen aktualisieren",
-    ],
+    sampleTasks: ["Wochenbericht erstellen", "Auffälligkeiten markieren"],
+  },
+  {
+    id: "operations-assistant",
+    name: "Digital Operations Assistant",
+    labelDe: "Operations-Assistent",
+    department: "product-growth",
+    minPlan: "premium",
+    avatar: "🧑‍🔧",
+    description: "Hält wiederkehrende Abläufe am Laufen.",
+    baseStatus: "bereit",
+    sampleTasks: ["Routineaufgaben prüfen", "Engpässe melden"],
   },
   {
     id: "strategy-assistant",
     name: "Digital Strategy Assistant",
     labelDe: "Strategie-Assistent",
     department: "strategy",
-    minPlan: "business",
+    minPlan: "premium",
     avatar: "🧭",
     description: "Unterstützt bei Planung, Märkten und nächsten Schritten.",
     baseStatus: "bereit",
-    sampleTasks: [
-      "Optionen gegenüberstellen",
-      "Nächste Schritte vorschlagen",
-      "Chancen sichtbar machen",
-    ],
+    sampleTasks: ["Optionen gegenüberstellen", "Nächste Schritte vorschlagen"],
+  },
+
+  // --- Business (+15 = 30) ---
+  {
+    id: "demo-worker",
+    name: "Digital Demo Worker",
+    labelDe: "Demo-Mitarbeiter",
+    department: "sales",
+    minPlan: "business",
+    avatar: "🎬",
+    description: "Bereitet Produktdemos und Termine dafür vor.",
+    baseStatus: "bereit",
+    sampleTasks: ["Demo vorbereiten", "Demo-Termin abstimmen"],
+  },
+  {
+    id: "closing-worker",
+    name: "Digital Closing Worker",
+    labelDe: "Abschluss-Mitarbeiter",
+    department: "sales",
+    minPlan: "business",
+    avatar: "🤝",
+    description: "Begleitet Angebote bis zum Abschluss.",
+    baseStatus: "wartet",
+    sampleTasks: ["Einwände sammeln", "Abschluss vorbereiten"],
+  },
+  {
+    id: "document-worker",
+    name: "Digital Document Worker",
+    labelDe: "Dokumenten-Mitarbeiter",
+    department: "customer-success",
+    minPlan: "business",
+    avatar: "📑",
+    description: "Erstellt und sortiert Dokumente und Unterlagen.",
+    baseStatus: "bereit",
+    sampleTasks: ["Dokumente ablegen", "Unterlagen zusammenstellen"],
+  },
+  {
+    id: "task-coordinator",
+    name: "Digital Task Coordinator",
+    labelDe: "Aufgaben-Koordinator",
+    department: "customer-success",
+    minPlan: "business",
+    avatar: "✅",
+    description: "Verteilt Aufgaben und behält Fristen im Blick.",
+    baseStatus: "aktiv",
+    sampleTasks: ["Aufgaben zuteilen", "Fristen überwachen"],
+  },
+  {
+    id: "pdf-template-assistant",
+    name: "Digital PDF Template Assistant",
+    labelDe: "PDF-Vorlagen-Assistent",
+    department: "product-growth",
+    minPlan: "business",
+    avatar: "🧾",
+    description: "Pflegt PDF- und Offerten-Vorlagen.",
+    baseStatus: "bereit",
+    sampleTasks: ["Vorlage aktualisieren", "Layout prüfen"],
+  },
+  {
+    id: "contract-assistant",
+    name: "Digital Contract Assistant",
+    labelDe: "Vertrags-Assistent",
+    department: "product-growth",
+    minPlan: "business",
+    avatar: "📝",
+    description: "Bereitet Verträge aus Vorlagen vor — zur Freigabe.",
+    baseStatus: "freigabe",
+    sampleTasks: ["Vertragsentwurf erstellen", "Konditionen einsetzen"],
+  },
+  {
+    id: "quality-worker",
+    name: "Digital Quality Worker",
+    labelDe: "Qualitäts-Mitarbeiter",
+    department: "product-growth",
+    minPlan: "business",
+    avatar: "🔬",
+    description: "Prüft Ergebnisse auf Qualität und Vollständigkeit.",
+    baseStatus: "wartet",
+    sampleTasks: ["Stichproben prüfen", "Mängel melden"],
+  },
+  {
+    id: "invoice-assistant",
+    name: "Digital Invoice Assistant",
+    labelDe: "Rechnungs-Assistent",
+    department: "finance",
+    minPlan: "business",
+    avatar: "🧮",
+    description: "Bereitet Rechnungen aus Offerten vor.",
+    baseStatus: "bereit",
+    sampleTasks: ["Rechnung entwerfen", "Positionen prüfen"],
+  },
+  {
+    id: "payment-reminder-worker",
+    name: "Digital Payment Reminder Worker",
+    labelDe: "Zahlungserinnerung",
+    department: "finance",
+    minPlan: "business",
+    avatar: "⏰",
+    description: "Erinnert freundlich an offene Zahlungen — zur Freigabe.",
+    baseStatus: "freigabe",
+    sampleTasks: ["Offene Posten finden", "Erinnerung entwerfen"],
+  },
+  {
+    id: "revenue-reporter",
+    name: "Digital Revenue Reporter",
+    labelDe: "Umsatz-Reporter",
+    department: "finance",
+    minPlan: "business",
+    avatar: "📊",
+    description: "Fasst Umsätze und Kennzahlen zusammen.",
+    baseStatus: "wartet",
+    sampleTasks: ["Umsatzbericht erstellen", "Trends markieren"],
+  },
+  {
+    id: "kpi-reporter",
+    name: "Digital KPI Reporter",
+    labelDe: "KPI-Reporter",
+    department: "data",
+    minPlan: "business",
+    avatar: "📈",
+    description: "Verfolgt wichtige Kennzahlen und meldet Veränderungen.",
+    baseStatus: "bereit",
+    sampleTasks: ["KPIs aktualisieren", "Abweichungen melden"],
+  },
+  {
+    id: "market-research-worker",
+    name: "Digital Market Research Worker",
+    labelDe: "Marktforschung",
+    department: "strategy",
+    minPlan: "business",
+    avatar: "🔭",
+    description: "Sammelt Markt- und Wettbewerbsinformationen.",
+    baseStatus: "bereit",
+    sampleTasks: ["Markt beobachten", "Wettbewerb vergleichen"],
+  },
+  {
+    id: "partner-manager",
+    name: "Digital Partner Manager",
+    labelDe: "Partner-Manager",
+    department: "partnerships",
+    minPlan: "business",
+    avatar: "🫱",
+    description: "Pflegt Partner und mögliche Kooperationen.",
+    baseStatus: "bereit",
+    sampleTasks: ["Partner kontaktieren", "Kooperationen vormerken"],
+  },
+  {
+    id: "system-monitor",
+    name: "Digital System Monitor",
+    labelDe: "System-Monitor",
+    department: "security",
+    minPlan: "business",
+    avatar: "🛡️",
+    description: "Überwacht Abläufe und meldet Auffälligkeiten.",
+    baseStatus: "aktiv",
+    sampleTasks: ["Status überwachen", "Auffälligkeiten melden"],
+  },
+  {
+    id: "approval-controller",
+    name: "Digital Approval Controller",
+    labelDe: "Freigabe-Kontrolle",
+    department: "security",
+    minPlan: "business",
+    avatar: "🧷",
+    description: "Stellt sicher, dass wichtige Schritte freigegeben werden.",
+    baseStatus: "freigabe",
+    sampleTasks: ["Freigaben sammeln", "Vier-Augen-Prinzip prüfen"],
   },
 ];
 
@@ -215,17 +400,15 @@ export function workersByDepartment(departmentId: DepartmentId): Worker[] {
   return WORKERS.filter((w) => w.department === departmentId);
 }
 
-/** Whether the given plan is high enough to use this worker. */
 export function isWorkerAvailable(worker: Worker, plan: PlanId): boolean {
   return planMeets(plan, worker.minPlan);
 }
 
-/**
- * Computes the status shown in Live Mode:
- *  - locked if the plan is too low,
- *  - "bereit" if available but not yet added to the office,
- *  - otherwise the worker's lively base status.
- */
+/** How many workers the given plan can choose from. */
+export function availableWorkerCount(plan: PlanId): number {
+  return WORKERS.filter((w) => planMeets(plan, w.minPlan)).length;
+}
+
 export function effectiveWorkerStatus(
   worker: Worker,
   plan: PlanId,

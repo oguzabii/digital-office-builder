@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { getPlan, planIncludesAskOffice } from "@/lib/pricing";
 import {
+  activeServices,
+  nextAction,
   selectedWorkers,
   setupProgress,
   setupSteps,
@@ -31,6 +33,8 @@ export default function DashboardPage() {
   const steps = setupSteps(state);
   const progress = setupProgress(state);
   const gaps = steps.filter((s) => !s.done);
+  const next = nextAction(state);
+  const services = activeServices(state);
   const hasAskOffice = planIncludesAskOffice(state.planId);
   const firstName = state.account?.name?.split(" ")[0];
 
@@ -68,9 +72,7 @@ export default function DashboardPage() {
         <Button href="/office" variant="outline">
           <Icon name="office" size={18} /> Office View
         </Button>
-        {gaps.length > 0 && (
-          <Button href="/onboarding">Einrichtung fortsetzen</Button>
-        )}
+        {next && <Button href={next.href}>Weiter: {next.label}</Button>}
       </PageHeader>
 
       {/* Setup progress */}
@@ -132,22 +134,22 @@ export default function DashboardPage() {
           tone="brand"
         />
         <Stat
-          icon="mailbox"
-          label="Mailbox"
-          value={state.mailbox.configured ? "Vorgemerkt" : "Offen"}
-          tone={state.mailbox.configured ? "live" : "neutral"}
-        />
-        <Stat
-          icon="offers"
-          label="Offerten-Vorlage"
-          value={state.offerTemplate.configured ? "Bereit" : "Offen"}
-          tone={state.offerTemplate.configured ? "live" : "neutral"}
+          icon="building"
+          label="Leistungen"
+          value={`${services.length}`}
+          tone={services.length > 0 ? "live" : "neutral"}
         />
         <Stat
           icon="pricing"
           label="Preisregeln"
-          value={state.pricingRules.configured ? "Aktiv" : "Offen"}
-          tone={state.pricingRules.configured ? "live" : "neutral"}
+          value={`${state.pricingRules.length}`}
+          tone={state.pricingRules.length > 0 ? "live" : "neutral"}
+        />
+        <Stat
+          icon="offers"
+          label="Offerten"
+          value={`${state.offers.length}`}
+          tone={state.offers.length > 0 ? "live" : "neutral"}
         />
       </div>
 

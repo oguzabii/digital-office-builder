@@ -43,6 +43,15 @@ function zoneRect(d: Department): Rect {
   return { left, top, width: 20.5, height: 30 };
 }
 
+/** Ring colour around a worker avatar, by status. */
+const STATUS_RING: Record<string, string> = {
+  aktiv: "ring-mint-500",
+  bereit: "ring-brand-300",
+  wartet: "ring-amber-400",
+  freigabe: "ring-rose-400",
+  gesperrt: "ring-ink-300",
+};
+
 export function OfficeView() {
   const {
     ready,
@@ -189,7 +198,7 @@ export function OfficeView() {
         <div className="overflow-x-auto rounded-card border border-line bg-surface p-2 shadow-soft">
           <div
             ref={canvasRef}
-            className="office-grid relative aspect-[16/10] min-w-[820px] overflow-hidden rounded-xl"
+            className="office-floor relative aspect-[16/10] min-w-[820px] overflow-hidden rounded-xl"
             onClick={() => setSelectedDepartmentId(null)}
           >
             {/* Department zones */}
@@ -214,15 +223,22 @@ export function OfficeView() {
                     height: `${rect.height}%`,
                   }}
                   className={cn(
-                    "absolute flex flex-col rounded-2xl border bg-surface/95 p-2.5 transition-shadow",
-                    isSelected
-                      ? "border-brand-400 ring-2 ring-brand-200"
-                      : unlocked
-                        ? `${accent.border} hover:shadow-soft`
-                        : "border-dashed border-ink-200",
-                    isEdit && "cursor-pointer",
+                    "absolute flex flex-col rounded-2xl p-2.5 transition-all",
+                    unlocked
+                      ? "office-room"
+                      : "border-2 border-dashed border-ink-300/60 bg-white/40",
+                    isSelected && "ring-2 ring-brand-300",
+                    isEdit && unlocked && "cursor-pointer hover:-translate-y-0.5",
                   )}
                 >
+                  {unlocked && (
+                    <span
+                      className={cn(
+                        "absolute -top-[3px] left-4 h-1.5 w-10 rounded-b-md",
+                        accent.dot,
+                      )}
+                    />
+                  )}
                   <div className="flex items-center justify-between gap-1">
                     <span className="flex items-center gap-1.5">
                       <span className="text-base leading-none" aria-hidden>
@@ -263,7 +279,7 @@ export function OfficeView() {
                           wide && "gap-1.5",
                         )}
                       >
-                        {deptWorkers.slice(0, wide ? 8 : 4).map((w) => {
+                        {deptWorkers.slice(0, wide ? 10 : 4).map((w) => {
                           const status = effectiveWorkerStatus(
                             w,
                             state.planId,
@@ -273,15 +289,26 @@ export function OfficeView() {
                             <span
                               key={w.id}
                               title={`${w.labelDe} · ${WORKER_STATUS[status].label}`}
-                              className="relative grid h-7 w-7 place-items-center rounded-lg bg-ink-100 text-sm"
+                              className="flex flex-col items-center"
                             >
-                              {w.avatar}
-                              {!isEdit && status === "aktiv" && (
-                                <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-mint-500 ring-2 ring-surface" />
-                              )}
+                              <span
+                                className={cn(
+                                  "relative z-10 grid h-7 w-7 place-items-center rounded-full bg-white text-sm shadow-sm ring-2",
+                                  STATUS_RING[status],
+                                  !isEdit && status === "aktiv" && "status-live",
+                                )}
+                              >
+                                {w.avatar}
+                              </span>
+                              <span className="office-desk -mt-1.5 h-3 w-9 rounded-[3px]" />
                             </span>
                           );
                         })}
+                        {deptWorkers.length > (wide ? 10 : 4) && (
+                          <span className="self-center text-[11px] font-medium text-ink-400">
+                            +{deptWorkers.length - (wide ? 10 : 4)}
+                          </span>
+                        )}
                         {deptWorkers.length === 0 && (
                           <span className="text-[11px] text-ink-300">
                             {isEdit ? "Mitarbeiter zuweisen" : "Bereit"}

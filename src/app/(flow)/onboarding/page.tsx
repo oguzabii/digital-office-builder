@@ -4,35 +4,48 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useOfficeState } from "@/components/providers/OfficeStateProvider";
 import { Button } from "@/components/ui/Button";
-import { Field, inputClass } from "@/components/ui/Field";
-import { Notice } from "@/components/ui/Notice";
+import { Field, inputClass, selectClass } from "@/components/ui/Field";
 import { Icon } from "@/components/ui/Icon";
 import { cn } from "@/lib/cn";
-import { OFFICE_TYPES } from "@/lib/office-state";
-import { getPlan } from "@/lib/pricing";
-import { WORKERS, isWorkerAvailable } from "@/lib/workers";
-import { getDepartment } from "@/lib/departments";
+import {
+  CATEGORIES,
+  getCategory,
+  instantiateCategory,
+} from "@/lib/business-categories";
+import {
+  RULE_TYPES,
+  type RuleType,
+  type Service,
+  type ServiceUnit,
+  UNIT_LABELS,
+  makeRule,
+  makeService,
+  ruleTypeMeta,
+} from "@/lib/pricing-rules";
+import { TEMPLATE_PRESETS, templateFromPreset } from "@/lib/offer-templates";
+import { formatMoney } from "@/lib/pricing";
 
 const STEP_TITLES = [
-  "Wählen Sie Ihren Bürotyp",
+  "Was für ein Geschäft ist das?",
   "Firmendaten",
-  "Wählen Sie Ihre KI-Mitarbeiter",
-  "Verbinden Sie Ihre Mailbox",
-  "Bereiten Sie Ihre Offerten-Vorlage vor",
-  "Legen Sie Ihre Preisregeln fest",
+  "Was bieten Sie an?",
+  "Wie funktioniert Ihre Preisgestaltung?",
+  "Add-ons & Extras",
+  "Offerten-Vorlage",
   "Büro aktivieren",
 ];
-
 const TOTAL = STEP_TITLES.length;
+
+const SERVICE_UNITS: ServiceUnit[] = ["job", "hour", "room", "m2", "item", "package"];
+const BASE_RULE_TYPES = RULE_TYPES.filter((r) => r.isBase);
+const ADDON_RULE_TYPES = RULE_TYPES.filter((r) => r.canBeGlobal);
 
 export default function OnboardingPage() {
   const router = useRouter();
   const { ready, state, update } = useOfficeState();
   const [step, setStep] = useState(0);
-  const plan = getPlan(state.planId);
 
   useEffect(() => {
-    // Pick up the persisted onboarding step once state has loaded (one-time sync).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (ready) setStep((s) => (s === 0 ? state.onboardingStep : s));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -44,10 +57,15 @@ export default function OnboardingPage() {
     update({ onboardingStep: clamped });
   }
 
+  const activeServices = state.services.filter((s) => s.active);
   const canNext = (() => {
-    if (step === 0) return state.company.officeType !== "";
+    if (step === 0) return state.company.category !== "";
     if (step === 1) return state.company.name.trim() !== "";
-    if (step === 2) return state.selectedWorkerIds.length >= 1;
+    if (step === 2) return activeServices.some((s) => s.name.trim() !== "");
+    if (step === 3)
+      return state.pricingRules.some(
+        (r) => ruleTypeMeta(r.type).isBase && r.amount > 0,
+      );
     return true;
   })();
 
@@ -59,14 +77,128 @@ export default function OnboardingPage() {
     );
   }
 
+  /* ---------------------------------------------------------- mutations */
+
+  function selectCategory(id: string) {
+    update((p) => {
+      const cat = getCategory(id);
+      const next = { ...p, company: { ...p.company, category: id } };
+      if (cat && p.services.length === 0) {
+        const seeded = instantiateCategory(cat);
+        next.services = seeded.services;
+        next.pricingRules = seeded.rules;
+      }
+      if (cat && !p.offerTemplate.configured) {
+        next.offerTemplate = templateFromPreset(cat.templatePreset);
+      }
+      return next;
+    });
+  }
+
+  function addService() {
+    update((p) => ({
+      ...p,
+      services: [
+        ...p.services,
+        makeService({ name: "", unit: "job", category: p.company.category }),
+      ],
+    }));
+  }
+  function updateService(id: string, patch: Partial<Service>) {
+    update((p) => ({
+      ...p,
+      services: p.services.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+    }));
+  }
+  function removeService(id: string) {
+    update((p) => ({
+      ...p,
+      services: p.services.filter((s) => s.id !== id),
+      pricingRules: p.pricingRules.filter((r) => r.serviceId !== id),
+    }));
+  }
+
+  function setBaseRule(service: Service, patch: { type?: RuleType; amount?: number }) {
+    update((p) => {
+      const existing = p.pricingRules.find(
+        (r) => r.serviceId === service.id && ruleTypeMeta(r.type).isBase,
+      );
+      if (existing) {
+        const type = patch.type ?? existing.type;
+        return {
+          ...p,
+          pricingRules: p.pricingRules.map((r) =>
+            r.id === existing.id
+              ? {
+                  ...r,
+                  type,
+                  unit: ruleTypeMeta(type).unit,
+                  amount: patch.amount ?? r.amount,
+                }
+              : r,
+          ),
+        };
+      }
+      const type = patch.type ?? "fixed_price";
+      return {
+        ...p,
+        pricingRules: [
+          ...p.pricingRules,
+          makeRule({
+            serviceId: service.id,
+            name: service.name || "Preis",
+            type,
+            amount: patch.amount ?? 0,
+            currency: p.company.currency,
+          }),
+        ],
+      };
+    });
+  }
+
+  function addAddOn() {
+    update((p) => ({
+      ...p,
+      pricingRules: [
+        ...p.pricingRules,
+        makeRule({ serviceId: null, name: "", type: "add_on", amount: 0, currency: p.company.currency }),
+      ],
+    }));
+  }
+  function updateRule(id: string, patch: { name?: string; type?: RuleType; amount?: number }) {
+    update((p) => ({
+      ...p,
+      pricingRules: p.pricingRules.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              ...patch,
+              unit: patch.type ? ruleTypeMeta(patch.type).unit : r.unit,
+            }
+          : r,
+      ),
+    }));
+  }
+  function removeRule(id: string) {
+    update((p) => ({
+      ...p,
+      pricingRules: p.pricingRules.filter((r) => r.id !== id),
+    }));
+  }
+
+  const globalAddOns = state.pricingRules.filter((r) => r.serviceId === null);
+
+  /* -------------------------------------------------------------- render */
+
   return (
     <div className="mx-auto w-full max-w-3xl flex-1 px-5 py-10">
-      {/* Progress */}
       <div className="flex items-center justify-between text-sm">
         <span className="font-medium text-brand-600">
           Schritt {step + 1} von {TOTAL}
         </span>
-        <span className="text-ink-400">{plan.name}-Paket</span>
+        <span className="text-ink-400">
+          {getCategory(state.company.category)?.label ?? "Neues Büro"}
+        </span>
       </div>
       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-ink-100">
         <div
@@ -80,16 +212,15 @@ export default function OnboardingPage() {
       </h1>
 
       <div className="mt-6">
-        {step === 0 && StepOfficeType()}
-        {step === 1 && StepCompany()}
-        {step === 2 && StepWorkers()}
-        {step === 3 && StepMailbox()}
-        {step === 4 && StepOffer()}
-        {step === 5 && StepPricing()}
+        {step === 0 && StepCategory()}
+        {step === 1 && StepBasics()}
+        {step === 2 && StepServices()}
+        {step === 3 && StepPricing()}
+        {step === 4 && StepAddOns()}
+        {step === 5 && StepTemplate()}
         {step === 6 && StepActivate()}
       </div>
 
-      {/* Footer nav */}
       {step < 6 && (
         <div className="mt-10 flex items-center justify-between border-t border-line pt-6">
           {step === 0 ? (
@@ -110,23 +241,18 @@ export default function OnboardingPage() {
     </div>
   );
 
-  /* ----------------------------------------------------------- step bodies */
+  /* ---------------------------------------------------------- step bodies */
 
-  function StepOfficeType() {
+  function StepCategory() {
     return (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {OFFICE_TYPES.map((type) => {
-          const active = state.company.officeType === type.id;
+        {CATEGORIES.map((cat) => {
+          const active = state.company.category === cat.id;
           return (
             <button
-              key={type.id}
+              key={cat.id}
               type="button"
-              onClick={() =>
-                update((p) => ({
-                  ...p,
-                  company: { ...p.company, officeType: type.id },
-                }))
-              }
+              onClick={() => selectCategory(cat.id)}
               className={cn(
                 "flex items-start gap-3 rounded-card border p-4 text-left transition-all",
                 active
@@ -135,14 +261,12 @@ export default function OnboardingPage() {
               )}
             >
               <span className="text-2xl" aria-hidden>
-                {type.glyph}
+                {cat.glyph}
               </span>
               <span>
-                <span className="block font-medium text-ink-900">
-                  {type.labelDe}
-                </span>
+                <span className="block font-medium text-ink-900">{cat.label}</span>
                 <span className="mt-0.5 block text-sm text-ink-500">
-                  {type.description}
+                  {cat.description}
                 </span>
               </span>
             </button>
@@ -152,320 +276,334 @@ export default function OnboardingPage() {
     );
   }
 
-  function StepCompany() {
+  function StepBasics() {
     return (
-      <div className="max-w-md space-y-4">
-        <Field label="Firmenname" htmlFor="company-name">
+      <div className="grid max-w-xl gap-4 sm:grid-cols-2">
+        <Field label="Firmenname" htmlFor="c-name" className="sm:col-span-2">
           <input
-            id="company-name"
+            id="c-name"
             className={inputClass}
             value={state.company.name}
             onChange={(e) =>
-              update((p) => ({
-                ...p,
-                company: { ...p.company, name: e.target.value },
-              }))
+              update((p) => ({ ...p, company: { ...p.company, name: e.target.value } }))
             }
             placeholder="Ihre Firma"
           />
         </Field>
-        <Notice tone="info">
-          Diese Angaben erscheinen später in Ihrem Büro, auf Offerten und im
-          Dashboard.
-        </Notice>
+        <Field label="Region / Ort" htmlFor="c-region">
+          <input
+            id="c-region"
+            className={inputClass}
+            value={state.company.region}
+            onChange={(e) =>
+              update((p) => ({ ...p, company: { ...p.company, region: e.target.value } }))
+            }
+            placeholder="z. B. Zürich"
+          />
+        </Field>
+        <Field label="Sprache" htmlFor="c-lang">
+          <select
+            id="c-lang"
+            className={selectClass}
+            value={state.company.language}
+            onChange={(e) =>
+              update((p) => ({ ...p, company: { ...p.company, language: e.target.value } }))
+            }
+          >
+            <option value="de">Deutsch</option>
+            <option value="en">English</option>
+            <option value="tr">Türkçe</option>
+          </select>
+        </Field>
+        <Field label="Währung" htmlFor="c-currency">
+          <select
+            id="c-currency"
+            className={selectClass}
+            value={state.company.currency}
+            onChange={(e) =>
+              update((p) => ({ ...p, company: { ...p.company, currency: e.target.value } }))
+            }
+          >
+            <option value="CHF">CHF</option>
+            <option value="EUR">EUR</option>
+            <option value="USD">USD</option>
+            <option value="GBP">GBP</option>
+          </select>
+        </Field>
       </div>
     );
   }
 
-  function StepWorkers() {
-    const limit = plan.limits.workers;
-    const count = state.selectedWorkerIds.length;
-    const atLimit = count >= limit;
-
-    function toggle(id: string) {
-      update((p) => {
-        const has = p.selectedWorkerIds.includes(id);
-        if (has) {
-          return {
-            ...p,
-            selectedWorkerIds: p.selectedWorkerIds.filter((x) => x !== id),
-          };
-        }
-        if (p.selectedWorkerIds.length >= getPlan(p.planId).limits.workers) {
-          return p;
-        }
-        return { ...p, selectedWorkerIds: [...p.selectedWorkerIds, id] };
-      });
-    }
-
+  function StepServices() {
     return (
       <div>
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-ink-500">
-            Wählen Sie die Mitarbeiter für Ihr Büro.
-          </p>
-          <span
-            className={cn(
-              "text-sm font-medium",
-              atLimit ? "text-amber-500" : "text-ink-600",
-            )}
-          >
-            {count} / {limit} gewählt
-          </span>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {WORKERS.map((worker) => {
-            const available = isWorkerAvailable(worker, state.planId);
-            const selected = state.selectedWorkerIds.includes(worker.id);
-            const dept = getDepartment(worker.department);
-            const disabled = !available || (!selected && atLimit);
-            return (
-              <button
-                key={worker.id}
-                type="button"
-                disabled={!available}
-                onClick={() => toggle(worker.id)}
-                className={cn(
-                  "flex items-start gap-3 rounded-card border p-4 text-left transition-all",
-                  selected
-                    ? "border-brand-400 bg-brand-50/60 ring-2 ring-brand-200"
-                    : "border-line bg-surface",
-                  !available && "opacity-60",
-                  available && !selected && !disabled && "hover:border-ink-300",
-                  disabled && available && "cursor-not-allowed opacity-70",
-                )}
+        <p className="text-sm text-ink-500">
+          Diese Leistungen schlagen wir für Ihr Geschäft vor. Bearbeiten,
+          entfernen oder ergänzen Sie sie.
+        </p>
+        <div className="mt-4 space-y-3">
+          {state.services.map((service) => (
+            <div
+              key={service.id}
+              className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-3"
+            >
+              <input
+                className={cn(inputClass, "h-10 flex-1 min-w-[160px]")}
+                value={service.name}
+                onChange={(e) => updateService(service.id, { name: e.target.value })}
+                placeholder="Leistungsname"
+              />
+              <select
+                className={cn(selectClass, "h-10 w-32")}
+                value={service.unit}
+                onChange={(e) =>
+                  updateService(service.id, { unit: e.target.value as ServiceUnit })
+                }
               >
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-ink-100 text-xl">
-                  {worker.avatar}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-ink-900">
-                      {worker.labelDe}
-                    </span>
-                    {available ? (
-                      <span
-                        className={cn(
-                          "grid h-5 w-5 shrink-0 place-items-center rounded-full border",
-                          selected
-                            ? "border-brand-500 bg-brand-500 text-white"
-                            : "border-ink-300 text-transparent",
-                        )}
-                      >
-                        <Icon name="check" size={13} />
-                      </span>
-                    ) : (
-                      <Icon name="lock" size={15} className="text-ink-400" />
-                    )}
-                  </span>
-                  <span className="text-xs text-ink-400">{dept.nameDe}</span>
-                  <span className="mt-1 block text-sm text-ink-500">
-                    {available
-                      ? worker.description
-                      : `Verfügbar ab dem ${getPlan(worker.minPlan).name}-Paket.`}
-                  </span>
-                </span>
+                {SERVICE_UNITS.map((u) => (
+                  <option key={u} value={u}>
+                    {UNIT_LABELS[u]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => removeService(service.id)}
+                className="grid h-10 w-10 place-items-center rounded-xl text-ink-400 hover:bg-rose-500/10 hover:text-rose-500"
+                aria-label="Leistung entfernen"
+              >
+                <Icon name="trash" size={17} />
               </button>
-            );
-          })}
-        </div>
-
-        {atLimit && (
-          <p className="mt-4 text-sm text-amber-500">
-            Sie haben das Limit Ihres Pakets erreicht. Entfernen Sie einen
-            Mitarbeiter oder wählen Sie ein höheres Paket.
-          </p>
-        )}
-      </div>
-    );
-  }
-
-  function StepMailbox() {
-    return (
-      <div className="max-w-md space-y-4">
-        <Field label="E-Mail-Adresse des Büros" htmlFor="mb-address">
-          <input
-            id="mb-address"
-            className={inputClass}
-            value={state.mailbox.address}
-            onChange={(e) =>
-              update((p) => ({
-                ...p,
-                mailbox: { ...p.mailbox, address: e.target.value },
-              }))
-            }
-            placeholder="buero@firma.ch"
-          />
-        </Field>
-        <Field label="Anbieter" htmlFor="mb-provider">
-          <input
-            id="mb-provider"
-            className={inputClass}
-            value={state.mailbox.provider}
-            onChange={(e) =>
-              update((p) => ({
-                ...p,
-                mailbox: { ...p.mailbox, provider: e.target.value },
-              }))
-            }
-            placeholder="z. B. Gmail, Outlook, IMAP"
-          />
-        </Field>
-
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            onClick={() =>
-              update((p) => ({
-                ...p,
-                mailbox: { ...p.mailbox, configured: true },
-              }))
-            }
-          >
-            Mailbox vormerken
-          </Button>
-          {state.mailbox.configured && (
-            <span className="inline-flex items-center gap-1.5 text-sm text-mint-500">
-              <Icon name="check" size={16} /> Vorgemerkt
-            </span>
+            </div>
+          ))}
+          {state.services.length === 0 && (
+            <p className="rounded-xl border border-dashed border-line px-3 py-6 text-center text-sm text-ink-400">
+              Noch keine Leistungen. Fügen Sie Ihre erste Leistung hinzu.
+            </p>
           )}
         </div>
-
-        <Notice tone="warn" title="Noch keine echte E-Mail-Verbindung">
-          In v0.1 wird keine echte Mailbox verbunden. Ihre Angaben werden lokal
-          gespeichert, damit die Einrichtung vorbereitet ist. Die echte
-          Verbindung folgt später.
-        </Notice>
-      </div>
-    );
-  }
-
-  function StepOffer() {
-    return (
-      <div className="max-w-md space-y-4">
-        <Field label="Name der Offerten-Vorlage" htmlFor="offer-name">
-          <input
-            id="offer-name"
-            className={inputClass}
-            value={state.offerTemplate.name}
-            onChange={(e) =>
-              update((p) => ({
-                ...p,
-                offerTemplate: { ...p.offerTemplate, name: e.target.value },
-              }))
-            }
-            placeholder="z. B. Standard-Offerte"
-          />
-        </Field>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            onClick={() =>
-              update((p) => ({
-                ...p,
-                offerTemplate: {
-                  ...p.offerTemplate,
-                  configured: true,
-                  name: p.offerTemplate.name || "Standard-Offerte",
-                },
-              }))
-            }
-          >
-            Vorlage speichern
-          </Button>
-          {state.offerTemplate.configured && (
-            <span className="inline-flex items-center gap-1.5 text-sm text-mint-500">
-              <Icon name="check" size={16} /> Gespeichert
-            </span>
-          )}
-        </div>
-        <Notice tone="info">
-          Der Offerten-Assistent nutzt diese Vorlage und Ihre Preisregeln, um
-          Angebote vorzubereiten — zur Freigabe durch Sie.
-        </Notice>
+        <Button variant="outline" className="mt-4" onClick={addService}>
+          <Icon name="plus" size={16} /> Leistung hinzufügen
+        </Button>
       </div>
     );
   }
 
   function StepPricing() {
-    const rules = state.pricingRules;
     return (
-      <div className="max-w-md space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Grundpreis (CHF)" htmlFor="p-base">
-            <input
-              id="p-base"
-              type="number"
-              min={0}
-              className={inputClass}
-              value={rules.basePrice || ""}
-              onChange={(e) =>
-                update((p) => ({
-                  ...p,
-                  pricingRules: {
-                    ...p.pricingRules,
-                    basePrice: Number(e.target.value) || 0,
-                  },
-                }))
-              }
-              placeholder="0"
-            />
-          </Field>
-          <Field label="Stundensatz (CHF)" htmlFor="p-hour">
-            <input
-              id="p-hour"
-              type="number"
-              min={0}
-              className={inputClass}
-              value={rules.hourlyRate || ""}
-              onChange={(e) =>
-                update((p) => ({
-                  ...p,
-                  pricingRules: {
-                    ...p.pricingRules,
-                    hourlyRate: Number(e.target.value) || 0,
-                  },
-                }))
-              }
-              placeholder="0"
-            />
-          </Field>
-          <Field label="Eil-Zuschlag (%)" htmlFor="p-rush">
-            <input
-              id="p-rush"
-              type="number"
-              min={0}
-              className={inputClass}
-              value={rules.rushSurcharge || ""}
-              onChange={(e) =>
-                update((p) => ({
-                  ...p,
-                  pricingRules: {
-                    ...p.pricingRules,
-                    rushSurcharge: Number(e.target.value) || 0,
-                  },
-                }))
-              }
-              placeholder="0"
-            />
-          </Field>
+      <div>
+        <p className="text-sm text-ink-500">
+          Legen Sie für jede Leistung fest, wie der Preis berechnet wird.
+        </p>
+        <div className="mt-4 space-y-3">
+          {activeServices
+            .filter((s) => s.name.trim() !== "")
+            .map((service) => {
+              const rule = state.pricingRules.find(
+                (r) => r.serviceId === service.id && ruleTypeMeta(r.type).isBase,
+              );
+              const type = rule?.type ?? "fixed_price";
+              return (
+                <div
+                  key={service.id}
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-3"
+                >
+                  <span className="min-w-[140px] flex-1 text-sm font-medium text-ink-800">
+                    {service.name}
+                  </span>
+                  <select
+                    className={cn(selectClass, "h-10 w-40")}
+                    value={type}
+                    onChange={(e) =>
+                      setBaseRule(service, { type: e.target.value as RuleType })
+                    }
+                  >
+                    {BASE_RULE_TYPES.map((t) => (
+                      <option key={t.type} value={t.type}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      className={cn(inputClass, "h-10 w-28")}
+                      value={rule?.amount || ""}
+                      onChange={(e) =>
+                        setBaseRule(service, {
+                          amount: Number(e.target.value) || 0,
+                        })
+                      }
+                      placeholder="0"
+                    />
+                    <span className="text-xs text-ink-400">
+                      {state.company.currency}/{UNIT_LABELS[ruleTypeMeta(type).unit]}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          {activeServices.filter((s) => s.name.trim() !== "").length === 0 && (
+            <p className="rounded-xl border border-dashed border-line px-3 py-6 text-center text-sm text-ink-400">
+              Definieren Sie zuerst Leistungen (Schritt zurück).
+            </p>
+          )}
         </div>
+      </div>
+    );
+  }
+
+  function StepAddOns() {
+    return (
+      <div>
+        <p className="text-sm text-ink-500">
+          Extras, die zu einer Offerte hinzugefügt werden können — z. B. Balkon,
+          Express oder Anfahrt.
+        </p>
+        <div className="mt-4 space-y-3">
+          {globalAddOns.map((rule) => (
+            <div
+              key={rule.id}
+              className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-3"
+            >
+              <input
+                className={cn(inputClass, "h-10 flex-1 min-w-[140px]")}
+                value={rule.name}
+                onChange={(e) => updateRule(rule.id, { name: e.target.value })}
+                placeholder="Name (z. B. Balkon)"
+              />
+              <select
+                className={cn(selectClass, "h-10 w-40")}
+                value={rule.type}
+                onChange={(e) => updateRule(rule.id, { type: e.target.value as RuleType })}
+              >
+                {ADDON_RULE_TYPES.map((t) => (
+                  <option key={t.type} value={t.type}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+              {rule.type !== "custom_note" && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    className={cn(inputClass, "h-10 w-24")}
+                    value={rule.amount || ""}
+                    onChange={(e) =>
+                      updateRule(rule.id, { amount: Number(e.target.value) || 0 })
+                    }
+                    placeholder="0"
+                  />
+                  <span className="text-xs text-ink-400">
+                    {rule.type === "percentage_surcharge" ? "%" : state.company.currency}
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => removeRule(rule.id)}
+                className="grid h-10 w-10 place-items-center rounded-xl text-ink-400 hover:bg-rose-500/10 hover:text-rose-500"
+                aria-label="Add-on entfernen"
+              >
+                <Icon name="trash" size={17} />
+              </button>
+            </div>
+          ))}
+          {globalAddOns.length === 0 && (
+            <p className="rounded-xl border border-dashed border-line px-3 py-6 text-center text-sm text-ink-400">
+              Noch keine Add-ons. Optional — Sie können später welche hinzufügen.
+            </p>
+          )}
+        </div>
+        <Button variant="outline" className="mt-4" onClick={addAddOn}>
+          <Icon name="plus" size={16} /> Add-on hinzufügen
+        </Button>
+      </div>
+    );
+  }
+
+  function StepTemplate() {
+    const tpl = state.offerTemplate;
+    return (
+      <div className="space-y-5">
+        <p className="text-sm text-ink-500">
+          Basierend auf Ihrem Geschäft haben wir eine Offerten-Vorlage
+          vorbereitet. Passen Sie den Text an und übernehmen Sie ihn.
+        </p>
+
         <div className="flex flex-wrap gap-2">
+          {TEMPLATE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() =>
+                update((p) => ({
+                  ...p,
+                  offerTemplate: {
+                    ...templateFromPreset(preset.id),
+                    configured: p.offerTemplate.configured,
+                  },
+                }))
+              }
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
+                tpl.presetId === preset.id
+                  ? "border-brand-300 bg-brand-50 text-brand-700"
+                  : "border-line text-ink-600 hover:border-ink-300",
+              )}
+            >
+              <span>{preset.glyph}</span> {preset.label}
+            </button>
+          ))}
+        </div>
+
+        <Field label="Einleitung" htmlFor="t-intro">
+          <textarea
+            id="t-intro"
+            rows={2}
+            className={cn(inputClass, "h-auto py-2.5")}
+            value={tpl.intro}
+            onChange={(e) =>
+              update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, intro: e.target.value } }))
+            }
+          />
+        </Field>
+        <Field label="Konditionen / Bedingungen" htmlFor="t-terms">
+          <textarea
+            id="t-terms"
+            rows={2}
+            className={cn(inputClass, "h-auto py-2.5")}
+            value={tpl.terms}
+            onChange={(e) =>
+              update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, terms: e.target.value } }))
+            }
+          />
+        </Field>
+        <Field label="Fusszeile" htmlFor="t-footer">
+          <input
+            id="t-footer"
+            className={inputClass}
+            value={tpl.footer}
+            onChange={(e) =>
+              update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, footer: e.target.value } }))
+            }
+          />
+        </Field>
+
+        <div className="flex items-center gap-3">
           <Button
             variant="outline"
             onClick={() =>
-              update((p) => ({
-                ...p,
-                pricingRules: { ...p.pricingRules, configured: true },
-              }))
+              update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, configured: true } }))
             }
           >
-            Preisregeln speichern
+            Vorlage übernehmen
           </Button>
-          {state.pricingRules.configured && (
+          {tpl.configured && (
             <span className="inline-flex items-center gap-1.5 text-sm text-mint-500">
-              <Icon name="check" size={16} /> Gespeichert
+              <Icon name="check" size={16} /> Übernommen
             </span>
           )}
         </div>
@@ -484,27 +622,51 @@ export default function OnboardingPage() {
       router.push("/dashboard");
     }
 
-    const summary = [
-      { label: "Bürotyp", value: OFFICE_TYPES.find((t) => t.id === state.company.officeType)?.labelDe ?? "—" },
-      { label: "Firma", value: state.company.name || "—" },
-      { label: "KI-Mitarbeiter", value: `${state.selectedWorkerIds.length}` },
-      { label: "Mailbox", value: state.mailbox.configured ? "Vorgemerkt" : "Offen" },
-      { label: "Offerten-Vorlage", value: state.offerTemplate.configured ? "Gespeichert" : "Offen" },
-      { label: "Preisregeln", value: state.pricingRules.configured ? "Gespeichert" : "Offen" },
-    ];
+    const cat = getCategory(state.company.category);
+    const baseRule = (serviceId: string) =>
+      state.pricingRules.find(
+        (r) => r.serviceId === serviceId && ruleTypeMeta(r.type).isBase,
+      );
 
     return (
       <div>
         <div className="rounded-card border border-line bg-surface p-6 shadow-soft">
-          <h2 className="font-semibold text-ink-900">Ihr Büro im Überblick</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-ink-900">Ihr Büro im Überblick</h2>
+            <span className="text-sm text-ink-400">{cat?.label}</span>
+          </div>
           <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            {summary.map((row) => (
-              <div key={row.label} className="flex justify-between gap-3 border-b border-line/70 pb-2">
-                <dt className="text-ink-500">{row.label}</dt>
-                <dd className="font-medium text-ink-900">{row.value}</dd>
-              </div>
-            ))}
+            <SummaryRow label="Firma" value={state.company.name || "—"} />
+            <SummaryRow label="Region" value={state.company.region || "—"} />
+            <SummaryRow label="Leistungen" value={`${activeServices.length}`} />
+            <SummaryRow label="Add-ons" value={`${globalAddOns.length}`} />
+            <SummaryRow
+              label="Offerten-Vorlage"
+              value={state.offerTemplate.configured ? "Bereit" : "Offen"}
+            />
+            <SummaryRow label="Währung" value={state.company.currency} />
           </dl>
+
+          {activeServices.length > 0 && (
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-ink-400">
+                Leistungen & Preise
+              </p>
+              <ul className="mt-2 space-y-1.5 text-sm">
+                {activeServices.slice(0, 6).map((s) => {
+                  const r = baseRule(s.id);
+                  return (
+                    <li key={s.id} className="flex justify-between gap-3">
+                      <span className="text-ink-700">{s.name}</span>
+                      <span className="font-medium text-ink-900">
+                        {r ? formatMoney(r.amount, state.company.currency) : "—"}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -519,4 +681,13 @@ export default function OnboardingPage() {
       </div>
     );
   }
+}
+
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3 border-b border-line/70 pb-2">
+      <dt className="text-ink-500">{label}</dt>
+      <dd className="font-medium text-ink-900">{value}</dd>
+    </div>
+  );
 }

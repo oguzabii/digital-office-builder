@@ -1,15 +1,21 @@
 /**
  * Central client-side state for a user's digital office.
  *
- * v0.1 has no backend, so this persists to localStorage. The shape is kept
- * deliberately flat and serialisable so it can later be mirrored to Supabase
- * without rewriting the UI. This module is pure (no React) — the React glue
- * lives in components/providers/OfficeStateProvider.tsx.
+ * v0.1.1 reworks the business model: the company now has a category + basics,
+ * a list of services, an array of pricing rules (full rule engine), an offer
+ * template (preset-based) and a list of offer drafts. State persists to
+ * localStorage; shapes stay flat/serializable for a future Supabase backend.
  */
 
 import type { DepartmentId } from "./departments";
 import { type PlacedItem, createDefaultLayout } from "./office-layout";
-import { type PlanId } from "./pricing";
+import {
+  type OfferTemplate,
+  emptyTemplate,
+} from "./offer-templates";
+import type { OfferDraft } from "./offers";
+import type { PricingRule, Service } from "./pricing-rules";
+import { servicesWithPricing } from "./pricing-rules";
 import {
   WORKERS,
   type Worker,
@@ -17,8 +23,8 @@ import {
   isWorkerAvailable,
 } from "./workers";
 
-export const STORAGE_KEY = "dob:office-state:v1";
-export const STATE_VERSION = 1;
+export const STORAGE_KEY = "dob:office-state:v2";
+export const STATE_VERSION = 2;
 
 export type OfficeMode = "live" | "edit";
 
@@ -30,7 +36,11 @@ export interface AccountInfo {
 
 export interface CompanyInfo {
   name: string;
-  officeType: string;
+  /** Business category id (see business-categories.ts). */
+  category: string;
+  region: string;
+  language: string;
+  currency: string;
 }
 
 export interface MailboxConfig {
@@ -39,98 +49,43 @@ export interface MailboxConfig {
   provider: string;
 }
 
-export interface OfferTemplateConfig {
-  configured: boolean;
-  name: string;
-}
-
-export interface PricingRulesConfig {
-  configured: boolean;
-  basePrice: number;
-  hourlyRate: number;
-  rushSurcharge: number;
-}
-
 export interface OfficeState {
   version: number;
   account: AccountInfo | null;
-  planId: PlanId;
+  planId: import("./pricing").PlanId;
   company: CompanyInfo;
+  services: Service[];
+  pricingRules: PricingRule[];
+  offerTemplate: OfferTemplate;
+  offers: OfferDraft[];
   selectedWorkerIds: string[];
-  /** Overrides for which department a worker sits in (defaults to worker.department). */
   workerAssignments: Record<string, DepartmentId>;
   mailbox: MailboxConfig;
-  offerTemplate: OfferTemplateConfig;
-  pricingRules: PricingRulesConfig;
   layout: PlacedItem[];
   onboardingStep: number;
   onboardingCompleted: boolean;
   activated: boolean;
 }
 
-export interface OfficeTypeOption {
-  id: string;
-  labelDe: string;
-  glyph: string;
-  description: string;
-}
-
-export const OFFICE_TYPES: OfficeTypeOption[] = [
-  {
-    id: "service",
-    labelDe: "Dienstleistung & Handwerk",
-    glyph: "🧰",
-    description: "Reinigung, Handwerk, lokale Services.",
-  },
-  {
-    id: "agency",
-    labelDe: "Agentur & Beratung",
-    glyph: "💡",
-    description: "Beratung, Marketing, Kreativ.",
-  },
-  {
-    id: "trade",
-    labelDe: "Handel & Shop",
-    glyph: "🛍️",
-    description: "Verkauf von Produkten und Waren.",
-  },
-  {
-    id: "health",
-    labelDe: "Praxis & Gesundheit",
-    glyph: "🩺",
-    description: "Praxen, Therapie, Pflege.",
-  },
-  {
-    id: "realestate",
-    labelDe: "Immobilien",
-    glyph: "🏠",
-    description: "Verwaltung und Vermittlung.",
-  },
-  {
-    id: "other",
-    labelDe: "Anderes Büro",
-    glyph: "🏢",
-    description: "Allgemeines Büro.",
-  },
-];
-
 export function defaultOfficeState(): OfficeState {
   return {
     version: STATE_VERSION,
     account: null,
     planId: "free",
-    company: { name: "", officeType: "" },
-    // Every office starts with its Office Manager (included on Free).
+    company: {
+      name: "",
+      category: "",
+      region: "",
+      language: "de",
+      currency: "CHF",
+    },
+    services: [],
+    pricingRules: [],
+    offerTemplate: emptyTemplate(),
+    offers: [],
     selectedWorkerIds: ["office-manager"],
     workerAssignments: {},
     mailbox: { configured: false, address: "", provider: "" },
-    offerTemplate: { configured: false, name: "" },
-    pricingRules: {
-      configured: false,
-      basePrice: 0,
-      hourlyRate: 0,
-      rushSurcharge: 0,
-    },
     layout: createDefaultLayout(),
     onboardingStep: 0,
     onboardingCompleted: false,
@@ -147,7 +102,6 @@ export function loadOfficeState(): OfficeState {
     if (!parsed || parsed.version !== STATE_VERSION) {
       return defaultOfficeState();
     }
-    // Merge onto defaults so missing fields are always present.
     return { ...defaultOfficeState(), ...parsed } as OfficeState;
   } catch {
     return defaultOfficeState();
@@ -189,53 +143,64 @@ export function workersInDepartment(
   );
 }
 
-/** Workers available on the current plan (for catalog / onboarding). */
 export function availableWorkers(state: OfficeState): Worker[] {
   return WORKERS.filter((w) => isWorkerAvailable(w, state.planId));
+}
+
+export function activeServices(state: OfficeState): Service[] {
+  return state.services.filter((s) => s.active);
 }
 
 export interface SetupStep {
   key: string;
   label: string;
   done: boolean;
+  href: string;
 }
 
 export function setupSteps(state: OfficeState): SetupStep[] {
   return [
     {
-      key: "office-type",
-      label: "Bürotyp gewählt",
-      done: state.company.officeType !== "",
+      key: "category",
+      label: "Geschäftstyp gewählt",
+      done: state.company.category !== "",
+      href: "/onboarding",
     },
     {
       key: "company",
       label: "Firmendaten erfasst",
       done: state.company.name.trim() !== "",
+      href: "/onboarding",
+    },
+    {
+      key: "services",
+      label: "Leistungen definiert",
+      done: state.services.length > 0,
+      href: "/onboarding",
+    },
+    {
+      key: "pricing",
+      label: "Preisregeln festgelegt",
+      done: state.pricingRules.length > 0,
+      href: "/pricing-rules",
+    },
+    {
+      key: "template",
+      label: "Offerten-Vorlage bereit",
+      done: state.offerTemplate.configured,
+      href: "/offers",
     },
     {
       key: "workers",
       label: "KI-Mitarbeiter ausgewählt",
       done: state.selectedWorkerIds.length > 0,
-    },
-    {
-      key: "mailbox",
-      label: "Mailbox konfiguriert",
-      done: state.mailbox.configured,
-    },
-    {
-      key: "offer",
-      label: "Offerten-Vorlage vorbereitet",
-      done: state.offerTemplate.configured,
-    },
-    {
-      key: "pricing",
-      label: "Preisregeln festgelegt",
-      done: state.pricingRules.configured,
+      href: "/workers",
     },
     {
       key: "activate",
       label: "Büro aktiviert",
       done: state.activated,
+      href: "/onboarding",
     },
   ];
 }
@@ -246,7 +211,16 @@ export function setupProgress(state: OfficeState): number {
   return Math.round((done / steps.length) * 100);
 }
 
-/** Open setup items, used by the dashboard and Ask Office. */
 export function setupGaps(state: OfficeState): SetupStep[] {
   return setupSteps(state).filter((s) => !s.done);
+}
+
+/** Next recommended action for the dashboard (first open setup step). */
+export function nextAction(state: OfficeState): SetupStep | null {
+  return setupGaps(state)[0] ?? null;
+}
+
+/** Services that still need a base price rule. */
+export function pricedServiceCount(state: OfficeState): number {
+  return servicesWithPricing(state.services, state.pricingRules).length;
 }

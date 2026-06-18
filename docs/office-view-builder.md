@@ -4,6 +4,20 @@ The Office View (`/office`) is the wow factor of Digital Office Builder. It is a
 **visual office**, not a dashboard: departments are rooms, AI workers sit in
 them, and furniture/decor make it feel like a real space.
 
+## v0.1.1 realism upgrade
+
+To move away from a flat "UI grid", the floor now uses:
+
+- a **tiled floor** background (`.office-floor`) with a soft inset shadow;
+- **room-like zones** (`.office-room`) with wall borders, a colored accent tab
+  per department and a layered shadow;
+- **worker desks** — each worker is an avatar on a small wooden desk
+  (`.office-desk`) with a status-colored ring (active workers pulse/glow);
+- locked departments shown as dashed "unbuilt" rooms.
+
+These are pure CSS/HTML/Tailwind (no game engine, no new dependency). Edit Mode
+still adds/moves/removes furniture and assigns workers to rooms.
+
 ## Layout
 
 The office floor is a responsive canvas (16:10, horizontally scrollable on small

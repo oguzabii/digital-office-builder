@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useOfficeState } from "@/components/providers/OfficeStateProvider";
 import { PageHeader } from "@/components/app-shell/PageHeader";
@@ -7,15 +8,22 @@ import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { Field, inputClass } from "@/components/ui/Field";
-import { Notice } from "@/components/ui/Notice";
-import { getPlan, formatChf } from "@/lib/pricing";
+import { inputClass } from "@/components/ui/Field";
+import { cn } from "@/lib/cn";
+import { getPlan, formatMoney } from "@/lib/pricing";
+import { TEMPLATE_PRESETS, templateFromPreset } from "@/lib/offer-templates";
 
 export default function OffersPage() {
   const { ready, state, update } = useOfficeState();
   const plan = getPlan(state.planId);
-  const locked = plan.limits.templates === 0;
-  const company = state.company.name.trim() || "Ihre Firma";
+  const templateLocked = plan.limits.templates === 0;
+  const [editingTemplate, setEditingTemplate] = useState(false);
+  const [openOfferId, setOpenOfferId] = useState<string | null>(null);
+  const tpl = state.offerTemplate;
+
+  function removeOffer(id: string) {
+    update((p) => ({ ...p, offers: p.offers.filter((o) => o.id !== id) }));
+  }
 
   if (!ready) {
     return (
@@ -28,15 +36,16 @@ export default function OffersPage() {
   return (
     <div className="mx-auto max-w-4xl px-5 py-8 sm:px-6">
       <PageHeader
-        title="Offerten-Vorlagen"
-        description="Vorlagen für Angebote und PDFs. Der Offerten-Assistent nutzt sie zusammen mit Ihren Preisregeln."
+        title="Offerten"
+        description="Erstellen Sie Offerten aus Kundendaten und Ihren Preisregeln."
       >
-        <Badge tone={state.offerTemplate.configured ? "live" : "neutral"} dot>
-          {state.offerTemplate.configured ? "Bereit" : "Offen"}
-        </Badge>
+        <Button href="/offers/new">
+          <Icon name="plus" size={17} /> Neue Offerte
+        </Button>
       </PageHeader>
 
-      {locked ? (
+      {/* Offer template */}
+      {templateLocked ? (
         <Card className="mt-6 p-6">
           <div className="flex items-center gap-3">
             <span className="grid h-11 w-11 place-items-center rounded-xl bg-ink-100 text-ink-400">
@@ -59,105 +68,201 @@ export default function OffersPage() {
           </Link>
         </Card>
       ) : (
-        <div className="mt-6 grid gap-5 lg:grid-cols-2">
-          <Card className="p-6">
-            <h2 className="font-semibold text-ink-900">Vorlage</h2>
-            <p className="mt-1 text-sm text-ink-500">
-              {plan.limits.templates} Vorlage(n) in Ihrem {plan.name}-Paket.
-            </p>
-            <div className="mt-5">
-              <Field label="Name der Vorlage" htmlFor="tpl-name">
-                <input
-                  id="tpl-name"
-                  className={inputClass}
-                  value={state.offerTemplate.name}
-                  onChange={(e) =>
-                    update((p) => ({
-                      ...p,
-                      offerTemplate: {
-                        ...p.offerTemplate,
-                        name: e.target.value,
-                      },
-                    }))
-                  }
-                  placeholder="z. B. Standard-Offerte"
-                />
-              </Field>
+        <Card className="mt-6 p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-semibold text-ink-900">Offerten-Vorlage</h2>
+              <p className="text-sm text-ink-500">
+                {tpl.configured
+                  ? "Wird für neue Offerten verwendet."
+                  : "Noch nicht übernommen."}
+              </p>
             </div>
-            <div className="mt-5 flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <Badge tone={tpl.configured ? "live" : "neutral"} dot>
+                {tpl.configured ? "Bereit" : "Offen"}
+              </Badge>
               <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setEditingTemplate((v) => !v)}
+              >
+                {editingTemplate ? "Schliessen" : "Bearbeiten"}
+              </Button>
+            </div>
+          </div>
+
+          {editingTemplate && (
+            <div className="mt-5 space-y-4 border-t border-line pt-5">
+              <div className="flex flex-wrap gap-2">
+                {TEMPLATE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() =>
+                      update((p) => ({
+                        ...p,
+                        offerTemplate: {
+                          ...templateFromPreset(preset.id),
+                          configured: p.offerTemplate.configured,
+                        },
+                      }))
+                    }
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
+                      tpl.presetId === preset.id
+                        ? "border-brand-300 bg-brand-50 text-brand-700"
+                        : "border-line text-ink-600 hover:border-ink-300",
+                    )}
+                  >
+                    <span>{preset.glyph}</span> {preset.label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={2}
+                className={cn(inputClass, "h-auto py-2.5")}
+                value={tpl.intro}
+                onChange={(e) =>
+                  update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, intro: e.target.value } }))
+                }
+                placeholder="Einleitung"
+              />
+              <textarea
+                rows={2}
+                className={cn(inputClass, "h-auto py-2.5")}
+                value={tpl.terms}
+                onChange={(e) =>
+                  update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, terms: e.target.value } }))
+                }
+                placeholder="Konditionen"
+              />
+              <input
+                className={inputClass}
+                value={tpl.footer}
+                onChange={(e) =>
+                  update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, footer: e.target.value } }))
+                }
+                placeholder="Fusszeile"
+              />
+              <Button
+                variant="outline"
                 onClick={() =>
-                  update((p) => ({
-                    ...p,
-                    offerTemplate: {
-                      ...p.offerTemplate,
-                      configured: true,
-                      name: p.offerTemplate.name || "Standard-Offerte",
-                    },
-                  }))
+                  update((p) => ({ ...p, offerTemplate: { ...p.offerTemplate, configured: true } }))
                 }
               >
-                Vorlage speichern
+                Vorlage übernehmen
               </Button>
-              {state.offerTemplate.configured && (
-                <span className="inline-flex items-center gap-1.5 text-sm text-mint-500">
-                  <Icon name="check" size={16} /> Gespeichert
-                </span>
-              )}
             </div>
-          </Card>
-
-          {/* Offer preview */}
-          <Card className="overflow-hidden p-0">
-            <div className="border-b border-line bg-ink-50 px-5 py-3 text-xs font-medium uppercase tracking-wide text-ink-400">
-              Vorschau
-            </div>
-            <div className="p-6">
-              <div className="flex items-center justify-between">
-                <p className="text-lg font-semibold text-ink-900">{company}</p>
-                <span className="text-xs text-ink-400">
-                  {state.offerTemplate.name || "Standard-Offerte"}
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-ink-400">Offerte · Entwurf</p>
-              <div className="mt-5 space-y-2 text-sm">
-                <PreviewRow
-                  label="Grundpreis"
-                  value={formatChf(state.pricingRules.basePrice || 0)}
-                />
-                <PreviewRow
-                  label="Stundensatz"
-                  value={`${formatChf(state.pricingRules.hourlyRate || 0)} / Std.`}
-                />
-                <PreviewRow
-                  label="Eil-Zuschlag"
-                  value={`${state.pricingRules.rushSurcharge || 0} %`}
-                />
-              </div>
-              <div className="mt-5 border-t border-line pt-4 text-xs text-ink-400">
-                Wird vom Offerten-Assistenten vorbereitet — zur Freigabe durch
-                Sie.
-              </div>
-            </div>
-          </Card>
-        </div>
+          )}
+        </Card>
       )}
 
-      {!locked && (
-        <Notice tone="warn" className="mt-5" title="PDF-Erstellung noch nicht live">
-          In v0.1 wird noch kein echtes PDF erzeugt oder versendet. Die Vorlage
-          und Vorschau dienen der Vorbereitung.
-        </Notice>
-      )}
-    </div>
-  );
-}
+      {/* Offer drafts */}
+      <div className="mt-6">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">
+          Entwürfe ({state.offers.length})
+        </h2>
+        {state.offers.length === 0 ? (
+          <Card className="mt-3 p-8 text-center">
+            <p className="text-sm text-ink-500">
+              Noch keine Offerten. Erstellen Sie Ihre erste Offerte aus
+              Kundendaten.
+            </p>
+            <Button href="/offers/new" className="mt-4">
+              <Icon name="plus" size={16} /> Neue Offerte
+            </Button>
+          </Card>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {state.offers.map((offer) => {
+              const open = openOfferId === offer.id;
+              return (
+                <Card key={offer.id} className="overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setOpenOfferId(open ? null : offer.id)}
+                    className="flex w-full items-center gap-4 p-4 text-left"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-ink-100 text-ink-600">
+                      <Icon name="offers" size={20} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-ink-900">
+                        {offer.customer.name || "Unbenannter Kunde"}
+                      </p>
+                      <p className="truncate text-xs text-ink-400">
+                        {offer.serviceName} ·{" "}
+                        {new Date(offer.createdAt).toLocaleDateString("de-CH")}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-semibold text-ink-900">
+                        {formatMoney(offer.total, offer.currency)}
+                      </p>
+                      <Badge tone="neutral">Entwurf</Badge>
+                    </div>
+                    <Icon
+                      name="chevron-right"
+                      size={18}
+                      className={cn(
+                        "text-ink-300 transition-transform",
+                        open && "rotate-90",
+                      )}
+                    />
+                  </button>
 
-function PreviewRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between border-b border-line/60 pb-2">
-      <span className="text-ink-500">{label}</span>
-      <span className="font-medium text-ink-900">{value}</span>
+                  {open && (
+                    <div className="border-t border-line bg-ink-50/40 p-5">
+                      {tpl.intro && (
+                        <p className="text-sm text-ink-600">{tpl.intro}</p>
+                      )}
+                      <ul className="mt-3 space-y-1.5 text-sm">
+                        {offer.lineItems.map((li) => (
+                          <li key={li.id} className="flex justify-between gap-3">
+                            <span className="text-ink-600">
+                              {li.label}
+                              {li.detail && (
+                                <span className="text-ink-400"> · {li.detail}</span>
+                              )}
+                            </span>
+                            <span className="font-medium text-ink-900">
+                              {formatMoney(li.amount, offer.currency)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="mt-3 flex justify-between border-t border-line pt-3 text-base font-semibold text-ink-900">
+                        <span>Total</span>
+                        <span>{formatMoney(offer.total, offer.currency)}</span>
+                      </div>
+                      {(offer.customer.email || offer.customer.phone) && (
+                        <p className="mt-3 text-xs text-ink-400">
+                          {offer.customer.email}
+                          {offer.customer.email && offer.customer.phone ? " · " : ""}
+                          {offer.customer.phone}
+                        </p>
+                      )}
+                      {tpl.terms && (
+                        <p className="mt-3 text-xs text-ink-400">{tpl.terms}</p>
+                      )}
+                      <div className="mt-4 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => removeOffer(offer.id)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-ink-500 hover:border-rose-500/40 hover:text-rose-500"
+                        >
+                          <Icon name="trash" size={14} /> Löschen
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
